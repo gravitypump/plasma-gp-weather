@@ -19,7 +19,8 @@ function eq(actual, expected, msg) {
 }
 
 // ---- main.xml: every entry, with type and default
-const xml = read("config/main.xml").replace(/<!--[\s\S]*?-->/g, "");
+// (comments dropped: after each "<!--", keep only what follows its "-->")
+const xml = read("config/main.xml").split("<!--").map((s, i) => i ? s.slice(s.indexOf("-->") + 3) : s).join("");
 const entries = {};
 for (const m of xml.matchAll(/<entry name="(\w+)" type="(\w+)">([\s\S]*?)<\/entry>/g)) {
     const d = /<default>([\s\S]*?)<\/default>/.exec(m[3]);
