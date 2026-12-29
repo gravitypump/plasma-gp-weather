@@ -79,7 +79,9 @@ QML can't `XMLHttpRequest` local files, so every fixture the QML side uses exist
 | `refresh()` | fn | fetch now |
 
 Both requests run in parallel with a 20 s watchdog (QML's XHR has no timeout). Failures retry after 30 s, 60 s,
-2 min..., capped at the refresh interval, which covers "network not up yet at login". A one-minute ticker
+2 min..., capped at the refresh interval. Plasma usually starts a second or two before the network is up, so for
+the first minute, until the first success, connection failures leave `error` empty (the card stays on "Loading
+weather…") and are retried every 3 s; only if the minute runs out is the error shown. A one-minute ticker
 notices wall-clock jumps (suspend/resume) and refreshes. Config changes are debounced and refetch, except `language`, which rebuilds the model from the raw JSON it kept.
 `WeatherSource` reads `language` and `showAqhi` itself.
 

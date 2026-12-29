@@ -7,7 +7,10 @@
 // Behaviour:
 //   - Live mode (fixtureMode 0): both URLs fetched in parallel with XMLHttpRequest, 20 s watchdog (QML XHR has
 //     no timeout). Refresh every refreshMinutes. On failure keep the last good model, set a short `error`, retry
-//     with backoff 30 s, 60 s, 2 min, ... capped at the refresh interval (covers "network not up yet at login").
+//     with backoff 30 s, 60 s, 2 min, ... capped at the refresh interval.
+//   - Startup: Plasma usually starts a moment before the network is up. For the first minute, until the first
+//     success, "can't reach" and "not responding" are not reported (the card keeps saying it's loading) and the
+//     fetch is retried every 3 s. If the minute runs out, the last such error is shown and the backoff begins.
 //   - If only the alerts request fails, the model is still built and alerts fall back to the city page
 //     `warnings` array (see EcParse.parseCityPageWarnings: that shape is unverified).
 //   - A 1-minute ticker notices wall-clock jumps (suspend/resume, clock changes) and refreshes shortly after.
@@ -82,6 +85,8 @@ Item {
     property real lastTickMs: 0
     property real lastAttemptMs: 0
     property int failCount: 0
+    property bool starting: true             // first minute, nothing fetched yet: see startupTimer
+    property string startupError: ""         // the connection error held back while starting
     property int generation: 0               // bumps on every new fetch/abort; stale XHR callbacks are ignored
     property var activeXhrs: []
     property var currentReq: null            // the in-flight request record (see startFetch)
@@ -244,6 +249,7 @@ Item {
                 model = null
                 lastFetch = null
                 error = ""
+                startupError = ""
                 rawCity = null
                 rawAlerts = null
                 clearAqhi()
@@ -257,6 +263,7 @@ Item {
                 model = null
                 lastFetch = null
                 error = ""
+                startupError = ""
                 rawCity = null
                 rawAlerts = null
                 clearAqhi()
@@ -393,6 +400,8 @@ Item {
                 model = built
                 lastFetch = new Date()
                 error = ""
+                starting = false
+                startupError = ""
                 failCount = 0
                 scheduleNext(cfgRefreshMin * 60000)
                 startAqhi()
@@ -400,10 +409,17 @@ Item {
             }
             req.cityKind = "parse"
         }
-        fail(errorText(req))
+        fail(errorText(req), req.cityKind === "network")
     }
 
-    function fail(msg) {
+    // offline: no answer at all, as opposed to a bad one
+    function fail(msg, offline) {
+        if (starting && offline) {
+            startupError = msg
+            scheduleNext(3000)
+            return
+        }
+        startupError = ""
         error = msg
         failCount++
         var delay = Math.min(30000 * Math.pow(2, failCount - 1), cfgRefreshMin * 60000)
@@ -430,7 +446,11 @@ Item {
             finishFetch(req)
             return
         }
-        fail(errorText(req && req.cityDone ? req : { timedOut: true }))
+        if (req && req.cityDone) {
+            fail(errorText(req), req.cityKind === "network")
+        } else {
+            fail(errorText({ timedOut: true }), true)
+        }
     }
 
     function tick() {
@@ -458,6 +478,24 @@ Item {
         id: refreshTimer
         repeat: false
         onTriggered: root.refreshNow()
+    }
+
+    Timer {
+        id: startupTimer
+        interval: 60000
+        repeat: false
+        running: true
+        onTriggered: {
+            root.starting = false
+            if (root.startupError !== "") {
+                var msg = root.startupError
+                if (root.loading) {
+                    root.error = msg          // a try is in flight; its own result follows
+                } else {
+                    root.fail(msg, true)
+                }
+            }
+        }
     }
 
     Timer {
